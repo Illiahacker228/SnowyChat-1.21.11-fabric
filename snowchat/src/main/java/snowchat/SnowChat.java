@@ -14,7 +14,7 @@ import net.minecraft.client.gui.screens.ChatScreen;
 
 public class SnowChat implements ClientModInitializer {
     private static final float GRAVITY = 600, BREAK_SPEED = 230, MAX_R = 24;
-    private static final int WHITE = 0xFFE9EDF0, SHADE = 0xFFC3CDD6, DARK = 0xFF26262B, ORANGE = 0xFFD9653B;
+    private static final int WHITE = 0xFFE9EDF0, SHADE = 0xFFC3CDD6, DARK = 0xFF26262B, ORANGE = 0xFFD9653B, BROWN = 0xFF8A5A36;
 
     private static class Flake { float x, y, speed, phase, size; }
     private static class Ball { float x, y, r, vx, vy; }
@@ -37,7 +37,11 @@ public class SnowChat implements ClientModInitializer {
             if (!(screen instanceof ChatScreen)) return;
             width = w;
             height = h;
+            boolean fresh = snow.length == 0 || flakes.isEmpty();
             snow = Arrays.copyOf(snow, w);
+            if (fresh) {
+                for (int i = 2; i < w - 2; i++) snow[i] = Math.max(snow[i], Config.strength.start);
+            }
             held = null;
             builtAt = 0;
             spanCount = 0;
@@ -176,7 +180,7 @@ public class SnowChat implements ClientModInitializer {
             f.y += f.speed * dt;
             if (f.y >= ground(f.x)) {
                 int x = (int) f.x;
-                if (x >= 0 && x < width && snow[x] < Config.strength.maxSnow) addSnow(f.x, f.size * 2.5F);
+                if (x >= 0 && x < width && snow[x] < Config.strength.maxSnow) addSnow(f.x, f.size * Config.strength.gain);
                 spawn(f, false);
             }
         }
@@ -309,7 +313,7 @@ public class SnowChat implements ClientModInitializer {
             float x = (left + c * 4) / scale;
             int i = Math.min(width - 1, (int) x);
             float h = snow[i] * Math.max(0, Math.min(1, Math.min(x - 2, width - 2 - x) / 6));
-            heights[c] = Math.round(h * scale / 3) * 3;
+            heights[c] = h > 0.05F ? (int) Math.ceil(h * scale / 3) * 3 : 0;
             max = Math.max(max, heights[c]);
         }
         for (int row = 0; row < max; row += 3) {
@@ -385,7 +389,36 @@ public class SnowChat implements ClientModInitializer {
         }
         rect(g, x - r * 0.8F, y + r * 0.65F, x + r * 0.8F, y + r * 0.95F, ORANGE);   // шарф
         rect(g, x + r * 0.2F, y + r * 0.9F, x + r * 0.55F, y + r * 1.7F, ORANGE);
-        circle(g, body.x, body.y, body.r * 0.1F, DARK);
-        circle(g, body.x, body.y + body.r * 0.4F, body.r * 0.1F, DARK);
+
+        // сколько комков в стопке под головой
+        List<Ball> stack = new ArrayList<>();
+        for (Ball current = head; stack.size() < balls.size(); ) {
+            Ball next = null;
+            for (Ball o : balls) {
+                if (o != held && onTop(current, o)) next = o;
+            }
+            if (next == null) break;
+            stack.add(next);
+            current = next;
+        }
+        if (stack.size() < 2) return;              // нужно минимум 3 кома вместе с головой
+        for (Ball part : stack) {
+            for (int i = -1; i <= 1; i++) {
+                circle(g, part.x, part.y + i * part.r * 0.35F, part.r * 0.1F, DARK);
+            }
+        }
+        arm(g, body, -1);
+        arm(g, body, 1);
+    }
+
+    /** Ручка-веточка: идёт вверх в сторону и раздваивается. */
+    private void arm(GuiGraphics g, Ball b, int side) {
+        float x = b.x + side * b.r * 0.9F, y = b.y;
+        for (int i = 0; i <= 8; i++) {
+            float ax = x + side * b.r * i * 0.11F, ay = y - b.r * i * 0.06F;
+            rect(g, ax - 0.6F, ay - 0.6F, ax + 0.6F, ay + 0.6F, BROWN);
+            if (i > 5) rect(g, ax - 0.5F, ay - (i - 5) * b.r * 0.13F - 0.5F,
+                    ax + 0.5F, ay - (i - 5) * b.r * 0.13F + 0.5F, BROWN);
+        }
     }
 }

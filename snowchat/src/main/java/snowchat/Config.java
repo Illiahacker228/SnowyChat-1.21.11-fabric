@@ -6,14 +6,18 @@ import net.fabricmc.loader.api.FabricLoader;
 
 public final class Config {
     public enum Strength {
-        LIGHT("лёгкий", 30, 9), MEDIUM("средний", 70, 18), HEAVY("сильный", 150, 32);
+        LIGHT("лёгкий", 30, 9, 2.5F, 1), MEDIUM("средний", 80, 20, 4, 3), HEAVY("сильный", 260, 42, 9, 8);
         final String title;
         final int flakes;
         final float maxSnow;
-        Strength(String title, int flakes, float maxSnow) {
+        final float gain;    // сколько снега даёт одна снежинка
+        final float start;   // слой сразу при открытии чата
+        Strength(String title, int flakes, float maxSnow, float gain, float start) {
             this.title = title;
             this.flakes = flakes;
             this.maxSnow = maxSnow;
+            this.gain = gain;
+            this.start = start;
         }
     }
 
