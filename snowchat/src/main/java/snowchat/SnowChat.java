@@ -39,6 +39,8 @@ public class SnowChat implements ClientModInitializer {
             height = h;
             snow = Arrays.copyOf(snow, w);
             held = null;
+            builtAt = 0;
+            spanCount = 0;
             lastTime = System.nanoTime();
 
             ScreenEvents.afterRender(screen).register((s, g, mx, my, delta) -> {
@@ -141,7 +143,7 @@ public class SnowChat implements ClientModInitializer {
     }
 
     private void shatter(Ball b) {
-        int n = 10 + (int) b.r;
+        int n = Math.max(1, Math.min(8 + (int) b.r / 2, 60 - bits.size()));
         for (int i = 0; i < n; i++) {
             Bit p = new Bit();
             p.x = b.x + (random.nextFloat() - 0.5F) * b.r;
@@ -179,7 +181,17 @@ public class SnowChat implements ClientModInitializer {
             }
         }
 
-        // осыпание: крутые склоны сглаживаются в мягкие горки
+        settleTime += dt;
+        if (settleTime >= 0.033F) {          // осыпание 30 раз в секунду
+            settle(Math.min(0.1F, settleTime));
+            settleTime = 0;
+        }
+        if (!bits.isEmpty() || !balls.isEmpty()) physics(dt);
+    }
+
+    private float settleTime;
+
+    private void settle(float dt) {
         for (int i = 2; i < width - 3; i++) {
             float d = snow[i] - snow[i + 1];
             float move = d * Math.min(0.5F, dt * 3);
@@ -187,7 +199,9 @@ public class SnowChat implements ClientModInitializer {
             snow[i] -= move;
             snow[i + 1] += move;
         }
+    }
 
+    private void physics(float dt) {
         for (int i = bits.size() - 1; i >= 0; i--) {
             Bit p = bits.get(i);
             p.vy += GRAVITY * dt;
@@ -263,10 +277,66 @@ public class SnowChat implements ClientModInitializer {
     }
 
     private void circle(GuiGraphics g, float cx, float cy, float r, int color) {
-        float x = cx * scale, y = cy * scale, pr = r * scale;
-        for (int dy = (int) -pr; dy <= pr; dy++) {
-            int w = Math.round((float) Math.sqrt(Math.max(0, pr * pr - dy * dy)));
-            g.fill(Math.round(x) - w, Math.round(y) + dy, Math.round(x) + w, Math.round(y) + dy + 1, color);
+        int x = Math.round(cx * scale), y = Math.round(cy * scale);
+        float pr = r * scale;
+        int start = (int) -pr, last = -1;
+        for (int dy = start; dy <= (int) pr + 1; dy++) {
+            int w = dy > pr ? -1 : Math.round((float) Math.sqrt(Math.max(0, pr * pr - dy * dy)) / 2) * 2;
+            if (dy == start) last = w;
+            if (w != last) {
+                g.fill(x - last, y + start, x + last, y + dy, color);
+                start = dy;
+                last = w;
+            }
+        }
+    }
+
+    // Форма сугроба пересчитывается 15 раз в секунду, а не каждый кадр.
+    private int[] spans = new int[4096];   // по 4 числа: x0, y0, x1, y1
+    private int[] heights = new int[0];
+    private int spanCount;
+    private long builtAt;
+
+    private void buildSnow() {
+        int bottom = Math.round(floor() * scale);
+        int left = Math.round(2 * scale), right = Math.round((width - 2) * scale);
+        spanCount = 0;
+        if (right <= left) return;
+        int columns = (right - left + 3) / 4;
+        if (heights.length != columns) heights = new int[columns];
+        int max = 0;
+        for (int c = 0; c < columns; c++) {
+            float x = (left + c * 4) / scale;
+            int i = Math.min(width - 1, (int) x);
+            float h = snow[i] * Math.max(0, Math.min(1, Math.min(x - 2, width - 2 - x) / 6));
+            heights[c] = Math.round(h * scale / 3) * 3;
+            max = Math.max(max, heights[c]);
+        }
+        for (int row = 0; row < max; row += 3) {
+            int from = -1;
+            for (int c = 0; c <= columns; c++) {
+                boolean filled = c < columns && heights[c] > row;
+                if (filled && from < 0) from = c;
+                if (!filled && from >= 0) {
+                    if (spanCount + 4 > spans.length) spans = Arrays.copyOf(spans, spans.length * 2);
+                    spans[spanCount++] = left + from * 4;
+                    spans[spanCount++] = bottom - row - 3;
+                    spans[spanCount++] = Math.min(right, left + c * 4);
+                    spans[spanCount++] = bottom - row;
+                    from = -1;
+                }
+            }
+        }
+    }
+
+    private void drawSnow(GuiGraphics g) {
+        long now = System.nanoTime();
+        if (now - builtAt > 66_000_000L) {
+            builtAt = now;
+            buildSnow();
+        }
+        for (int i = 0; i < spanCount; i += 4) {
+            g.fill(spans[i], spans[i + 1], spans[i + 2], spans[i + 3], WHITE);
         }
     }
 
@@ -275,18 +345,7 @@ public class SnowChat implements ClientModInitializer {
         g.pose().pushMatrix();
         g.pose().scale(1 / scale, 1 / scale);
 
-        int bottom = Math.round(floor() * scale);
-        for (int px = Math.round(2 * scale); px < (width - 2) * scale; px++) {
-            float x = px / scale;
-            int i = (int) x;
-            float t = x - i;
-            float h = snow[i] * (1 - t) + snow[Math.min(width - 1, i + 1)] * t;
-            h *= Math.min(1, Math.min(x - 2, width - 2 - x) / 6);      // скруглённые края
-            int top = Math.round((floor() - h) * scale);
-            if (top >= bottom) continue;
-            g.fill(px, top, px + 1, bottom, WHITE);
-            g.fill(px, Math.max(top, bottom - Math.round(scale)), px + 1, bottom, SHADE);
-        }
+        drawSnow(g);
 
         for (Ball b : balls) {
             circle(g, b.x, b.y, b.r, SHADE);
@@ -294,7 +353,10 @@ public class SnowChat implements ClientModInitializer {
         }
         for (Ball b : balls) decorate(g, b);
         for (Bit p : bits) circle(g, p.x, p.y, 1.2F, WHITE);
-        for (Flake f : flakes) circle(g, f.x, f.y, f.size, 0xB4FFFFFF);
+        for (Flake f : flakes) {                       // снежинка = один квадратик
+            float d = Math.max(0.7F, f.size);
+            rect(g, f.x, f.y, f.x + d, f.y + d, 0xB4FFFFFF);
+        }
 
         g.pose().popMatrix();
     }

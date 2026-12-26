@@ -6,7 +6,7 @@ import net.fabricmc.loader.api.FabricLoader;
 
 public final class Config {
     public enum Strength {
-        LIGHT("лёгкий", 70, 9), MEDIUM("средний", 200, 18), HEAVY("сильный", 500, 32);
+        LIGHT("лёгкий", 30, 9), MEDIUM("средний", 70, 18), HEAVY("сильный", 150, 32);
         final String title;
         final int flakes;
         final float maxSnow;
